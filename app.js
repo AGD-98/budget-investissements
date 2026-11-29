@@ -3,7 +3,7 @@
    Saisies : chiffrées sur l'iPhone, déposées dans la feuille Google, intégrées par le PC. */
 (function () {
   'use strict';
-  const APP_V = '1.2.0';
+  const APP_V = '1.2.1';
   const C = window.Calc;
   const $ = (s, r) => (r || document).querySelector(s);
   const esc = s => String(s === undefined || s === null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));

@@ -240,7 +240,7 @@
     ['epargne', [/\b(epargne|epargner|epargnes|economise|economiser|mis de cote|taux d'?epargne)\b/], 2.2],
     ['patrimoine', [/\b(patrimoine|fortune|combien j'?ai en tout|net worth|mes comptes|solde|soldes|livret|compte courant)\b/], 2.3],
     ['portefeuille', [/\b(portefeuille|investissements?|plus-value|plus value|moins-value|etf|bourse|placements?|performance|perf|actions|combien vaut)\b/], 2.3],
-    ['pea', [/\b(pea|plafond)\b/], 3],
+    ['pea', [/\b(pea|plafond)\b/, /\b(assurance[- ]vie|cto|compte[- ]titres?|apres le pea|relais)\b/], 3],
     ['objectif', [/\b(objectifs?|apport|atteindre|but)\b/], 2.6],
     ['abonnements', [/\b(abonnements?|prelevements?|abos?|souscriptions?)\b/], 3],
     ['recherche', [/\b(quand|derniere fois|dernier achat|cherche|chercher|trouve|retrouve|historique de|liste des|ou est)\b/], 1.8],
@@ -452,7 +452,14 @@
     pea(x) {
       const p = C.peaEtat(x.data);
       if (!p.lignes.length) return { html: 'Aucune ligne de ton plan n’est rattachée au PEA.' };
-      return { html: `Tu as versé ${b(E(p.verse))} sur ton PEA, soit ${b(C.fmtPct(p.verse / p.plafond, 1))} du plafond de ${E(p.plafond)}. Il te reste ${E(Math.max(0, p.plafond - p.verse))} de versements possibles.` };
+      let html = `Tu as versé ${b(E(p.verse))} sur ton PEA, soit ${b(C.fmtPct(p.verse / p.plafond, 1))} du plafond de ${E(p.plafond)}. Il te reste ${E(Math.max(0, p.plafond - p.verse))} de versements possibles.`;
+      if (C.comparerRelais) {
+        const H = Math.max(20, Math.min(40, num(x.data.invest.plan.horizon) || 20)), cmp = C.comparerRelais(x.data, H), R = cmp.res, mode = cmp.base.mode;
+        const nom = { av: 'l’assurance-vie', cto: 'un compte-titres', mix: 'moitié assurance-vie, moitié compte-titres', stop: 'rien (versements arrêtés)' };
+        if (R.cto.plafondKey) html += `<br>Avec ton plan, il sera plein vers ${b(C.keyLong(R.cto.plafondKey))}. Le relais prévu ensuite : ${b(nom[mode])}.`;
+        html += `<br>Portefeuille total net à ${H} ans (retraits étalés sur ${cmp.base.retraitAns} ans) : relais assurance-vie ≈ ${b(E(R.av.n.netEtale))}, relais compte-titres ≈ ${b(E(R.cto.n.netEtale))}. <span class="dim">Détail et réglages dans Plafond PEA › Plan relais.</span>`;
+      }
+      return { html, suggestions: ['Comment va mon portefeuille ?', 'Où en sont mes objectifs ?'] };
     },
     objectif(x) {
       const { data, n } = x, objs = data.objectifs || [];

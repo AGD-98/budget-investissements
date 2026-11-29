@@ -357,24 +357,119 @@
     const plafond = num(p.plafond) || 150000, r = Math.pow(1 + num(p.rendement), 1 / 12) - 1;
     const H = Math.max(1, Math.round(num(p.horizonAns) * 12)), ps = num(p.ps), pfu = num(p.pfu);
     let vP = num(p.dejaVerse), valP = p.valeurActuelle === null || p.valeurActuelle === undefined || p.valeurActuelle === '' ? vP : num(p.valeurActuelle);
+    const modeR = p.debordement || 'cto', partAV = modeR === 'av' ? 1 : modeR === 'mix' ? Math.min(1, Math.max(0, num(p.partAV === undefined ? 0.5 : p.partAV))) : 0;
+    const rA = Math.pow((1 + num(p.rendement)) * (1 - num(p.avFrais === undefined ? 0.005 : p.avFrais)), 1 / 12) - 1;
+    let vA = 0, valA = 0, premierRelais = null;
     let vC = 0, valC = 0, vAll = vP, valAll = valP, plafondKey = vP >= plafond - 0.005 ? p.debutKey : null, nPlafond = vP >= plafond - 0.005 ? 0 : null;
     const rows = [];
     for (let m = 1; m <= H; m++) {
       const k = addMonths(p.debutKey, m - 1), c = m <= num(p.delai) ? num(p.v1) : num(p.v2);
-      const room = Math.max(0, plafond - vP), toP = Math.min(c, room), toC = p.debordement === 'stop' ? 0 : c - toP;
-      vP += toP; vC += toC; valP = valP * (1 + r) + toP; valC = valC * (1 + r) + toC;
+      const room = Math.max(0, plafond - vP), toP = Math.min(c, room), over = modeR === 'stop' ? 0 : c - toP, toA = over * partAV, toC = over - toA;
+      if (over > 0 && !premierRelais) premierRelais = k;
+      vP += toP; vC += toC; vA += toA; valP = valP * (1 + r) + toP; valC = valC * (1 + r) + toC; valA = valA * (1 + rA) + toA;
       vAll += toP + toC; valAll = valAll * (1 + r) + toP + toC;
       if (nPlafond === null && vP >= plafond - 0.005) { nPlafond = m; plafondKey = k; }
-      rows.push({ m, key: k, verseP: vP, valP, verseC: vC, valC, verseTot: vP + vC, valTot: valP + valC });
+      rows.push({ m, key: k, verseP: vP, valP, verseC: vC, valC, verseA: vA, valA, verseTot: vP + vC + vA, valTot: valP + valC + valA });
     }
     const finKey = addMonths(p.debutKey, H - 1);
     const cinqAns = p.ouverture ? addMonths(isoToKey(p.ouverture), 60) : null;
     const apres5 = cinqAns ? finKey >= cinqAns : true;
     const gP = valP - vP, gC = valC - vC, gAll = valAll - vAll;
     const taxP = Math.max(0, gP) * (apres5 ? ps : pfu), taxC = Math.max(0, gC) * pfu, taxAll = Math.max(0, gAll) * pfu;
-    const netTot = valP - taxP + valC - taxC, netAll = valAll - taxAll;
+    // assurance-vie : âge du contrat à la fin (ouverture renseignée, sinon premier versement de débordement)
+    const ouvAV = p.avOuverture ? isoToKey(p.avOuverture) : premierRelais, ageAV = ouvAV ? (monthsDiff(ouvAV, finKey)) / 12 : 0;
+    const tA = impotAV(vA, valA, ageAV, num(p.abattement) || 4600, 1), tAe = impotAV(vA, valA, ageAV, num(p.abattement) || 4600, num(p.retraitAns) || 10);
+    const netTot = valP - taxP + valC - taxC + valA - tA.total, netAll = valAll - taxAll;
     return { rows, plafond, nPlafond, plafondKey, cinqAns, apres5, finKey,
-      fin: { verseP: vP, valP, gainP: gP, taxP, netP: valP - taxP, verseC: vC, valC, gainC: gC, taxC, netC: valC - taxC, netTot, netAll, taxAll, economie: netTot - netAll, restant: Math.max(0, plafond - vP) } };
+      premierRelais, ageAV,
+      fin: { verseP: vP, valP, gainP: gP, taxP, netP: valP - taxP, verseC: vC, valC, gainC: gC, taxC, netC: valC - taxC, verseA: vA, valA, gainA: valA - vA, taxA: tA.total, netA: valA - tA.total, netAetale: valA - tAe.total,
+        netTot, netAll, taxAll, economie: netTot - netAll, restant: Math.max(0, plafond - vP) } };
+  }
+  // ================= v2.7 : PEA plafonné + plan relais (assurance-vie / CTO) =================
+  // Fiscalité 2026 : PEA > 5 ans → prélèvements sociaux 18,6 % ; CTO → PFU 31,4 % ;
+  // assurance-vie : PS 17,2 % (exclue de la hausse de CSG) ; IR 12,8 % avant 8 ans, 7,5 % après 8 ans
+  // (12,8 % pour la part des gains liée aux primes > 150 000 €), abattement annuel 4 600 € / 9 200 € (couple).
+  const AV_PS = 0.172, AV_IR8 = 0.075, AV_IR = 0.128, AV_SEUIL = 150000;
+  function relaisParams(data) {
+    const inv = data.invest || {}, pea = inv.pea || {}, r = pea.relais || {}, sim = pea.sim || {};
+    const mode = ['av', 'cto', 'mix', 'stop'].includes(sim.debordement) ? sim.debordement : 'cto';
+    return { mode, partAV: r.partAV === undefined || r.partAV === null || r.partAV === '' ? 0.5 : num(r.partAV), avFrais: r.avFrais === undefined || r.avFrais === null || r.avFrais === '' ? 0.005 : num(r.avFrais),
+      avOuverture: r.avOuverture || '', abattement: num(r.abattement) || 4600, retraitAns: Math.max(1, num(r.retraitAns) || 10),
+      plafond: num(pea.plafond) || 150000, peaAnterieur: num(pea.anterieur), peaOuverture: pea.ouverture || '', env: String(pea.enveloppe || 'PEA').toLowerCase(),
+      ps: data.settings && data.settings.psTaux !== undefined ? num(data.settings.psTaux) : 0.186, pfu: data.settings && data.settings.pfuTaux !== undefined ? num(data.settings.pfuTaux) : 0.314 };
+  }
+  // Imposition d'une assurance-vie au rachat total (ou étalé sur n ans : abattement utilisé chaque année, ordre de grandeur)
+  function impotAV(verse, valeur, ageAns, abattement, nAns) {
+    const gain = Math.max(0, valeur - verse); if (!gain) return { ir: 0, ps: 0, total: 0 };
+    const ps = gain * AV_PS;
+    if (ageAns < 8) { const ir = gain * AV_IR; return { ir, ps, total: ir + ps }; }
+    const imposable = Math.max(0, gain - abattement * Math.max(1, nAns || 1));
+    const partHaute = verse > AV_SEUIL ? (verse - AV_SEUIL) / verse : 0;
+    const ir = imposable * ((1 - partHaute) * AV_IR8 + partHaute * AV_IR);
+    return { ir, ps, total: ir + ps };
+  }
+  // Projection mois par mois, ligne par ligne, avec le plafond de versements du PEA et le relais choisi.
+  // opts : { mode, partAV, avFrais, plafond, peaAnterieur, env, delta (écart de rendement) }
+  function projectionEnveloppes(plan, o, delta, annees) {
+    o = o || {}; const lines = lignesPlan(plan), d = num(plan.delai), H = Math.round((annees || 40) * 12), plafond = o.plafond || 150000;
+    const envPEA = (o.env || 'pea').toLowerCase(), mode = o.mode || 'cto', partAV = mode === 'av' ? 1 : mode === 'mix' ? Math.min(1, Math.max(0, num(o.partAV))) : 0;
+    const L = lines.map(l => {
+      const isPea = String(l.env || '').toLowerCase() === envPEA, cto = /cto|titre/i.test(l.env || ''), av = /^av$|assur/i.test(l.env || '');
+      return { l, isPea, natif: isPea ? 'pea' : av ? 'av' : cto ? 'cto' : 'autre',
+        r: tauxMensuel(num(l.rend) + (delta || 0), num(l.frais)), rAV: Math.pow((1 + num(l.rend) + (delta || 0)) * (1 - num(l.frais)) * (1 - num(o.avFrais)), 1 / 12) - 1,
+        val: { pea: 0, av: 0, cto: 0, autre: 0 }, verse: { pea: 0, av: 0, cto: 0, autre: 0 } };
+    });
+    // capital de départ
+    L.forEach(x => { const c = num(x.l.capital); x.val[x.natif] += c; x.verse[x.natif] += c; });
+    let peaVerse = num(o.peaAnterieur) + L.filter(x => x.isPea).reduce((s, x) => s + num(x.l.capital), 0), plafondMois = peaVerse >= plafond - 0.005 ? 0 : null;
+    const rows = [];
+    for (let m = 1; m <= H; m++) {
+      const v = m <= d ? num(plan.v1) : num(plan.v2);
+      L.forEach(x => { // croissance du mois (versement en fin de mois)
+        x.val.pea *= 1 + x.r; x.val.cto *= 1 + x.r; x.val.autre *= 1 + x.r; x.val.av *= 1 + (x.natif === 'av' ? x.rAV : x.rAV);
+      });
+      const cPea = L.filter(x => x.isPea).reduce((s, x) => s + num(x.l.part) * v, 0), room = Math.max(0, plafond - peaVerse), frac = cPea > 0 ? Math.min(1, room / cPea) : 1;
+      L.forEach(x => {
+        const c = num(x.l.part) * v; if (!c) return;
+        if (!x.isPea) { x.val[x.natif] += c; x.verse[x.natif] += c; return; }
+        const inPea = c * frac, over = c - inPea; x.val.pea += inPea; x.verse.pea += inPea;
+        if (over > 0 && mode !== 'stop') { const a = over * partAV, t = over - a; x.val.av += a; x.verse.av += a; x.val.cto += t; x.verse.cto += t; }
+      });
+      peaVerse += cPea * frac;
+      if (plafondMois === null && peaVerse >= plafond - 0.005) plafondMois = m;
+      if (m % 12 === 0) {
+        const env = k => ({ verse: L.reduce((s, x) => s + x.verse[k], 0), val: L.reduce((s, x) => s + x.val[k], 0) });
+        const e = { pea: env('pea'), av: env('av'), cto: env('cto'), autre: env('autre') };
+        rows.push({ an: m / 12, verse: e.pea.verse + e.av.verse + e.cto.verse + e.autre.verse, central: e.pea.val + e.av.val + e.cto.val + e.autre.val, env: e,
+          parLigne: L.map(x => x.val.pea + x.val.av + x.val.cto + x.val.autre) });
+      }
+    }
+    return { rows, plafondMois, plafondKey: plafondMois === null ? null : addMonths(plan.start, Math.max(0, plafondMois - 1)) };
+  }
+  // Valeur nette d'impôts si tout est retiré à la fin de l'année « an » (ou étalé pour l'assurance-vie)
+  function netEnveloppes(row, o, an, startKey) {
+    const e = row.env, finKey = addMonths(startKey, an * 12 - 1);
+    const agePea = (o.peaOuverture ? monthsDiff(isoToKey(o.peaOuverture), finKey) : an * 12) / 12;
+    const ageAV = (o.avOuverture ? monthsDiff(isoToKey(o.avOuverture), finKey) : (o.ageAVDefaut !== undefined ? o.ageAVDefaut : 0)) / 12;
+    const gP = Math.max(0, e.pea.val - e.pea.verse), taxP = gP * (agePea >= 5 ? o.ps : o.pfu);
+    const gC = Math.max(0, e.cto.val - e.cto.verse) + Math.max(0, e.autre.val - e.autre.verse), taxC = gC * o.pfu;
+    const av1 = impotAV(e.av.verse, e.av.val, ageAV, o.abattement, 1), avN = impotAV(e.av.verse, e.av.val, ageAV, o.abattement, o.retraitAns);
+    const brut = e.pea.val + e.av.val + e.cto.val + e.autre.val;
+    return { brut, taxP, taxC, taxAV: av1.total, taxAVetale: avN.total, net: brut - taxP - taxC - av1.total, netEtale: brut - taxP - taxC - avN.total, agePea, ageAV };
+  }
+  function monthsDiff(a, b) { const pa = keyParts(a), pb = keyParts(b); return (pb.y - pa.y) * 12 + pb.m - pa.m + 1; }
+  // Compare les relais possibles sur le même plan (même horizon)
+  function comparerRelais(data, annees) {
+    const plan = data.invest.plan, base = relaisParams(data), H = Math.max(1, Math.min(40, Math.round(annees || num(plan.horizon) || 20)));
+    const res = {};
+    ['cto', 'av', 'mix', 'stop'].forEach(mode => {
+      const o = Object.assign({}, base, { mode }), pj = projectionEnveloppes(plan, o, 0, H), row = pj.rows[H - 1];
+      // si l'assurance-vie n'est pas encore ouverte : on suppose qu'elle l'est au premier versement de débordement
+      const ageDef = pj.plafondMois === null ? 0 : Math.max(0, H * 12 - pj.plafondMois);
+      const n = netEnveloppes(row, Object.assign({}, o, { ageAVDefaut: ageDef }), H, plan.start);
+      res[mode] = { mode, row, n, plafondMois: pj.plafondMois, plafondKey: pj.plafondKey, ageDefaut: ageDef };
+    });
+    return { H, base, res };
   }
   // Versements PEA déjà effectués d'après le plan et le journal
   function peaEtat(data) {
@@ -541,7 +636,7 @@
     SECTIONS, monthKeys, computeAll, statut, joursRestants, precaution, projectionSolde,
     fv, tauxMensuel, planResultats, projection, prevuPlanMois, journalMois, suiviMensuel, portefeuille, lignesPlan,
     controles, fmtEur, fmtNum, fmtPct,
-    peaSimulation, peaEtat, TYPES_COMPTE, soldeAu, valeurPortefeuilleAu, patrimoine, patrimoineSerie, epargneActuelle, objectifEtat,
+    peaSimulation, peaEtat, relaisParams, impotAV, projectionEnveloppes, netEnveloppes, comparerRelais, TYPES_COMPTE, soldeAu, valeurPortefeuilleAu, patrimoine, patrimoineSerie, epargneActuelle, objectifEtat,
     FREQ, addMonthsIso, siteDe, STATUTS_ACHAT, achatEtat, achatsResume, abonnementsResume, CATS_VOYAGE, voyageEtat, impotRevenu, scenarioSalaire, effortMensuel, addDaysIso, weekdayIso
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = Calc; else root.Calc = Calc;
