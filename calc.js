@@ -471,6 +471,34 @@
     });
     return { H, base, res };
   }
+  // ================= v2.8 : dates à retenir =================
+  const TYPES_DATE = { anniv: { l: 'Anniversaire', e: '🎂' }, couple: { l: 'Anniversaire de couple', e: '💞' }, fete: { l: 'Fête', e: '🎉' }, echeance: { l: 'Échéance', e: '📌' }, autre: { l: 'Autre', e: '⭐' } };
+  function diffJours(a, b) { return Math.round((Date.UTC(+b.slice(0, 4), +b.slice(5, 7) - 1, +b.slice(8, 10)) - Date.UTC(+a.slice(0, 4), +a.slice(5, 7) - 1, +a.slice(8, 10))) / 86400000); }
+  function occurrence(x, annee) { // 29 février → 28 février les années non bissextiles
+    const m = +String(x.date).slice(5, 7), j = +String(x.date).slice(8, 10);
+    const bis = (annee % 4 === 0 && annee % 100 !== 0) || annee % 400 === 0, jj = m === 2 && j === 29 && !bis ? 28 : j;
+    return annee + '-' + String(m).padStart(2, '0') + '-' + String(jj).padStart(2, '0');
+  }
+  function prochaineDate(x, today) {
+    today = today || todayISO();
+    if (!x || !x.date || !/^\d{4}-\d{2}-\d{2}/.test(x.date)) return null;
+    const recur = x.recurrent !== false && x.type !== 'echeance';
+    let quand = x.date.slice(0, 10);
+    if (recur) { const y = +today.slice(0, 4); quand = occurrence(x, y); if (quand < today) quand = occurrence(x, y + 1); }
+    const dans = diffJours(today, quand);
+    const anneeOrig = +x.date.slice(0, 4), age = recur && !x.sansAnnee && anneeOrig > 1900 ? +quand.slice(0, 4) - anneeOrig : null;
+    const t = TYPES_DATE[x.type] || TYPES_DATE.autre;
+    let detail = '';
+    if (age !== null && age > 0) detail = x.type === 'couple' ? `${age} an${age > 1 ? 's' : ''} ensemble` : x.type === 'anniv' ? `${age} an${age > 1 ? 's' : ''}` : `${age}ᵉ fois`;
+    return { x, quand, dans, age, passe: dans < 0, recur, emoji: x.emoji || t.e, typeL: t.l, detail, rappel: x.rappel === undefined || x.rappel === null || x.rappel === '' ? 7 : num(x.rappel), budget: num(x.budget) };
+  }
+  function prochainesDates(data, today, jours) {
+    today = today || todayISO();
+    const l = (data.dates || []).map(x => prochaineDate(x, today)).filter(Boolean).filter(p => !p.passe || p.dans >= -1);
+    l.sort((a, b) => a.dans - b.dans || String(a.x.nom).localeCompare(String(b.x.nom)));
+    return jours === undefined ? l : l.filter(p => p.dans <= jours);
+  }
+  function dansLabel(n) { return n === 0 ? 'aujourd’hui' : n === 1 ? 'demain' : n === -1 ? 'hier' : n < 0 ? `il y a ${-n} jours` : n < 7 ? `dans ${n} jours` : n < 14 ? 'dans 1 semaine' : n < 31 ? `dans ${Math.round(n / 7)} semaines` : n < 60 ? 'dans 1 mois' : `dans ${Math.round(n / 30.4)} mois`; }
   // Versements PEA déjà effectués d'après le plan et le journal
   function peaEtat(data) {
     const inv = data.invest, pea = inv.pea || {}, env = (pea.enveloppe || 'PEA').toLowerCase();
@@ -636,6 +664,7 @@
     SECTIONS, monthKeys, computeAll, statut, joursRestants, precaution, projectionSolde,
     fv, tauxMensuel, planResultats, projection, prevuPlanMois, journalMois, suiviMensuel, portefeuille, lignesPlan,
     controles, fmtEur, fmtNum, fmtPct,
+    TYPES_DATE, prochaineDate, prochainesDates, dansLabel, diffJours,
     peaSimulation, peaEtat, relaisParams, impotAV, projectionEnveloppes, netEnveloppes, comparerRelais, TYPES_COMPTE, soldeAu, valeurPortefeuilleAu, patrimoine, patrimoineSerie, epargneActuelle, objectifEtat,
     FREQ, addMonthsIso, siteDe, STATUTS_ACHAT, achatEtat, achatsResume, abonnementsResume, CATS_VOYAGE, voyageEtat, impotRevenu, scenarioSalaire, effortMensuel, addDaysIso, weekdayIso
   };

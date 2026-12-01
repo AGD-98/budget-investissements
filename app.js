@@ -3,7 +3,7 @@
    Saisies : chiffrées sur l'iPhone, déposées dans la feuille Google, intégrées par le PC. */
 (function () {
   'use strict';
-  const APP_V = '1.2.1';
+  const APP_V = '1.3.0';
   const C = window.Calc;
   const $ = (s, r) => (r || document).querySelector(s);
   const esc = s => String(s === undefined || s === null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -56,7 +56,7 @@
   function themeEffectif() { const t = LS.get('theme', 'auto'); return t === 'auto' ? (matchMedia('(prefers-color-scheme: light)').matches ? 'clair' : 'sombre') : t; }
   function appliquerTheme() {
     const t = themeEffectif(); document.documentElement.dataset.theme = t;
-    const m = document.querySelector('meta[name=theme-color]'); if (m) m.content = t === 'clair' ? '#f3f6fb' : '#0b1220';
+    const m = document.querySelector('meta[name=theme-color]'); if (m) m.content = t === 'clair' ? '#f5f5f3' : '#000000';
     document.body.classList.toggle('discret', !!LS.get('discret', false));
   }
   try { matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => { if (LS.get('theme', 'auto') === 'auto') appliquerTheme(); }); } catch (e) { /* */ }
@@ -149,6 +149,8 @@
       c.releves = c.releves.filter(x => x.date !== op.date); c.releves.push({ date: op.date, solde: C.round2(C.num(op.solde)) });
     } else if (op.t === 'regle') {
       if (C.IA && op.motif && op.cat) C.IA.apprendre(d, op.motif, op.cat);
+    } else if (op.t === 'date') {
+      d.dates = d.dates || []; if (!d.dates.some(x => x.id === op.id)) d.dates.push({ id: op.id, nom: op.nom, type: op.type, date: op.date, sansAnnee: !!op.sansAnnee, rappel: op.rappel, budget: op.budget || null, note: op.note || '', recurrent: op.type !== 'echeance', pending: true });
     } else if (op.t === 'abo') {
       const ab = d.abonnements.find(x => x.id === op.abo); if (!ab) return;
       const dt = ab.prochaine || C.todayISO(), k = d.months[C.isoToKey(dt)] ? C.isoToKey(dt) : moisCible(d), m = d.months[k];
@@ -227,6 +229,7 @@
         <div class="mini"><div class="l">À dépenser par jour</div><div class="v m">${E(pv.parJour)}</div><div class="dim" style="font-size:11.5px">${E0(pv.budgetRestant)} de variable</div></div></div>` : ''}
       <div class="grid3"><div class="mini"><div class="l">Revenus</div><div class="v m pos">${E0(r.incR)}</div></div><div class="mini"><div class="l">Dépenses</div><div class="v m">${E0(r.expR)}</div></div><div class="mini"><div class="l">Épargne</div><div class="v m">${P(r.tauxEpargneR)}</div></div></div>
       <div class="ask" data-go="assistant"><span>${svg(ICO_IA)}</span><span class="dim">Demande à ton assistant… « combien en restos ? »</span></div>
+      ${(() => { const ds = C.prochainesDates ? C.prochainesDates(d).filter(p => !p.passe && p.dans <= Math.max(14, p.rappel)).slice(0, 3) : []; return ds.length ? `<div class="card"><h2>À ne pas oublier<span class="r"><button class="link" data-go="dates">Tout voir</button></span></h2>${ds.map(ligneDate).join('')}</div>` : ''; })()}
       ${pa.length ? `<div class="card pa"><h2>Points d’attention</h2>${pa.map(x => `<div class="item"><div class="chip ${x.niveau === 'info' ? '' : x.niveau}">${{ neg: '!', warn: '⚠︎', pos: '✓', info: 'i' }[x.niveau]}</div><div class="t"><div style="font-size:14px">${x.titre}</div><div class="d" style="white-space:normal">${esc(x.detail)}</div></div></div>`).join('')}</div>` : ''}
       <div class="card"><h2>Dernières dépenses<span class="r"><button class="link" data-go="journal">Tout voir</button></span></h2>${dern.length ? dern.map(ligneDep).join('') : '<div class="empty">Aucune dépense pour l’instant.</div>'}</div>
       ${ab.length ? `<div class="card"><h2>Prélèvements à venir</h2>${ab.map(x => `<div class="item"><div class="chip ${x.retard ? 'warn' : ''}">↻</div><div class="t"><b>${esc(x.a.nom)}</b><div class="d">${x.retard ? 'en retard · ' : ''}${C.isoFr(x.date)}</div></div><div class="v m">${E(x.a.montant)}</div></div>`).join('')}</div>` : ''}
@@ -392,6 +395,7 @@
     return top('Plus') + `<div class="view"><div class="card">
       ${lien('journal', '≡', 'Journal des dépenses', `${d.depenses.length} saisie(s) datée(s)`)}
       ${lien('comptes', '🏦', 'Comptes & patrimoine', `${E0(C.patrimoine(d).total)} de patrimoine net`)}
+      ${(() => { const n = C.prochainesDates ? C.prochainesDates(d).filter(p => !p.passe) : []; return lien('dates', '🎂', 'Dates à retenir', n.length ? `${esc(n[0].x.nom)} ${C.dansLabel(n[0].dans)}` : 'Anniversaires, fêtes, échéances'); })()}
       ${lien('abos', '↻', 'Abonnements', `${E0(ab.mensuel)} / mois · ${ab.prochains.length} dans les 30 j`)}
       ${lien('voyages', '✈︎', 'Voyages', `${(d.voyages || []).length} voyage(s)`)}
       ${lien('defis', '🏆', 'Défis', `${(d.defis || []).filter(x => !x.statut).length} en cours`)}
@@ -414,6 +418,18 @@
     const d = st.data, list = (d.abonnements || []).filter(a => a.actif !== false).sort((a, b) => (a.prochaine || '').localeCompare(b.prochaine || '')), ab = C.abonnementsResume(d, 30);
     return top('Abonnements', true) + `<div class="view"><div class="grid2"><div class="mini"><div class="l">Par mois</div><div class="v m">${E0(ab.mensuel)}</div></div><div class="mini"><div class="l">Par an</div><div class="v m">${E0(ab.annuel)}</div></div></div>
       <div class="card">${list.length ? list.map(a => { const late = a.prochaine && a.prochaine < C.todayISO(); return `<div class="item"><div class="chip ${late ? 'warn' : ''}">↻</div><div class="t"><b>${esc(a.nom)}</b><div class="d">${(C.FREQ[a.frequence] || C.FREQ.mensuel).l} · ${late ? 'en retard · ' : ''}${a.prochaine ? C.isoFr(a.prochaine) : '–'}</div></div><div class="v"><div class="m">${E(a.montant)}</div><button class="btn small" style="margin-top:4px" data-a="abo-paye" data-id="${esc(a.id)}">Payé</button></div></div>`; }).join('') : '<div class="empty">Aucun abonnement.</div>'}</div></div>`;
+  }
+  const MOIS_C = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'];
+  function ligneDate(p) {
+    return `<div class="item ${p.x.pending ? 'pending' : ''}"><div class="dday ${p.dans <= p.rappel ? 'soon' : ''} ${p.dans === 0 ? 'today' : ''}"><b>${+p.quand.slice(8, 10)}</b><span>${MOIS_C[+p.quand.slice(5, 7) - 1]}</span></div><div class="t"><b>${esc(p.emoji)} ${esc(p.x.nom)}</b><div class="d">${p.detail ? esc(p.detail) + ' · ' : ''}<span class="${p.dans <= p.rappel ? 'acc' : ''}">${C.dansLabel(p.dans)}</span></div></div>${p.budget ? `<div class="v m">${E0(p.budget)}</div>` : ''}</div>`;
+  }
+  function vueDates() {
+    const all = C.prochainesDates(st.data).filter(p => !p.passe), groupes = {};
+    all.forEach(p => { const k = p.quand.slice(0, 7); (groupes[k] = groupes[k] || []).push(p); });
+    const nomMois = k => new Date(k + '-15T12:00:00').toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' });
+    return top('Dates à retenir', true, `<button class="ibtn" data-a="date-nouvelle" aria-label="Ajouter">${svg('<path d="M12 5v14M5 12h14"/>')}</button>`) + `<div class="view">
+      ${all.length ? Object.entries(groupes).map(([k, ps]) => `<div class="daygrp" style="text-transform:capitalize">${nomMois(k)}</div><div class="card" style="padding-top:4px;padding-bottom:4px">${ps.map(ligneDate).join('')}</div>`).join('')
+        : `<div class="card"><div class="empty">Aucune date pour l’instant.<br>Ajoute les anniversaires de tes proches : l’app te les rappelle, ici et sur ton PC.</div><button class="btn primary" data-a="date-nouvelle">+ Ajouter une date</button></div>`}</div>`;
   }
   function vueVoyages() {
     const vs = (st.data.voyages || []).map(v => ({ v, e: C.voyageEtat(v) })).sort((a, b) => (b.v.debut || '').localeCompare(a.v.debut || ''));
@@ -482,7 +498,7 @@
     if (!st.cfg) { app.innerHTML = vueCode(); return; }
     if (!st.key) { app.innerHTML = vueMotDePasse(); return; }
     if (!st.data) { app.innerHTML = vueAttente(); return; }
-    const V = { assistant: vueAssistant, accueil: vueAccueil, budget: vueBudget, saisir: vueSaisir, invest: vueInvest, plus: vuePlus, journal: vueJournal, comptes: vueComptes, abos: vueAbos, voyages: vueVoyages, defis: vueDefis, reglages: vueReglages }[st.route] || vueAccueil;
+    const V = { dates: vueDates, assistant: vueAssistant, accueil: vueAccueil, budget: vueBudget, saisir: vueSaisir, invest: vueInvest, plus: vuePlus, journal: vueJournal, comptes: vueComptes, abos: vueAbos, voyages: vueVoyages, defis: vueDefis, reglages: vueReglages }[st.route] || vueAccueil;
     let html;
     try { html = V(); } catch (e) { console.error(e); html = top('Oups', true) + `<div class="view"><div class="banner err">Affichage impossible : ${esc(e.message)}</div></div>`; }
     app.innerHTML = html + (st.route === 'saisir' || st.route === 'assistant' ? '' : nav());
@@ -509,6 +525,24 @@
     sync: () => synchroniser(true),
     mois: el => { const ks = C.monthKeys(st.data), i = ks.indexOf(st.month) + Number(el.dataset.d); if (ks[i]) { st.month = ks[i]; rendre(); } },
     ligne: el => feuilleLigne(el.dataset.id),
+    'date-nouvelle': () => {
+      const types = C.TYPES_DATE;
+      feuille(`<h3>Nouvelle date</h3><label class="f">Nom</label><input id="dt-nom" placeholder="ex. Léa, Maman, contrôle technique…" autocomplete="off">
+        <label class="f">Type</label><div class="chipsel" id="dt-type">${Object.entries(types).map(([k, t], i) => `<button data-dt="${k}" class="${i ? '' : 'on'}">${t.e} ${t.l}</button>`).join('')}</div>
+        <div class="grid2"><div><label class="f">Date</label><input id="dt-date" type="date"></div><div><label class="f">Budget cadeau (€)</label><input id="dt-budget" inputmode="decimal" placeholder="facultatif"></div></div>
+        <label class="f">Me prévenir (jours avant)</label><input id="dt-rappel" inputmode="numeric" value="7">
+        <label class="chk"><input type="checkbox" id="dt-sans"> Je ne connais pas l’année</label>
+        <button class="btn primary" style="margin-top:14px" data-a="date-valider">Ajouter</button>`);
+      $('#dt-type').addEventListener('click', e => { const b = e.target.closest('[data-dt]'); if (!b) return; $('#dt-type').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); });
+      setTimeout(() => { const i = $('#dt-nom'); if (i) i.focus(); }, 150);
+    },
+    'date-valider': async () => {
+      const nom = ($('#dt-nom').value || '').trim(), date = $('#dt-date').value, type = ($('#dt-type .on') || {}).dataset.dt || 'anniv';
+      if (!nom) return toast('Donne un nom', true); if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return toast('Choisis une date', true);
+      const budget = C.num(($('#dt-budget').value || '').replace(',', '.')) || null, rappel = C.num($('#dt-rappel').value) || 7;
+      await ajouterOp({ t: 'date', nom, type, date, budget, rappel, sansAnnee: $('#dt-sans').checked });
+      fermerFeuilles(); toast('Date ajoutée ✓'); if (st.route !== 'dates') aller('dates'); else rendre();
+    },
     'ajouter-ici': el => { fermerFeuilles(); st.form = { type: el.dataset.t, cat: el.dataset.cat, date: C.todayISO() }; aller('saisir'); },
     'f-type': el => { memForm(); st.form.type = el.dataset.v; rendre(); },
     'f-cat': el => { memForm(); st.form.cat = el.dataset.v; rendre(); },

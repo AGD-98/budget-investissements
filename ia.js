@@ -241,6 +241,7 @@
     ['patrimoine', [/\b(patrimoine|fortune|combien j'?ai en tout|net worth|mes comptes|solde|soldes|livret|compte courant)\b/], 2.3],
     ['portefeuille', [/\b(portefeuille|investissements?|plus-value|plus value|moins-value|etf|bourse|placements?|performance|perf|actions|combien vaut)\b/], 2.3],
     ['pea', [/\b(pea|plafond)\b/, /\b(assurance[- ]vie|cto|compte[- ]titres?|apres le pea|relais)\b/], 3],
+    ['dates', [/\b(anniversaires?|anniv|dates? a retenir|fete des (?:meres|peres)|prochaines? dates?|rappels?)\b/], 4],
     ['objectif', [/\b(objectifs?|apport|atteindre|but)\b/], 2.6],
     ['abonnements', [/\b(abonnements?|prelevements?|abos?|souscriptions?)\b/], 3],
     ['recherche', [/\b(quand|derniere fois|dernier achat|cherche|chercher|trouve|retrouve|historique de|liste des|ou est)\b/], 1.8],
@@ -508,6 +509,17 @@
     aide() {
       return { html: 'Je calcule tout sur ton appareil, avec tes vraies données. Tu peux me demander par exemple :<br>• « Combien j’ai dépensé en restos ce mois-ci ? »<br>• « Est-ce que je peux m’offrir un truc à 200 € ? »<br>• « Compare avec le mois dernier » · « Où part mon argent ? »<br>• « Où en sont mes objectifs ? » · « Comment va mon portefeuille ? »<br>• « Quand ai-je payé Netflix ? » · « Donne-moi des conseils »<br>Et pour ajouter une dépense, écris-la simplement : « 23,50 sushi hier ».', suggestions: ['Fais-moi un bilan', 'Combien il me reste ?', '12,90 kebab'] };
     },
+    dates(x) {
+      const all = C.prochainesDates ? C.prochainesDates(x.data, x.today).filter(p => !p.passe) : [];
+      if (!all.length) return { html: 'Tu n’as encore aucune date à retenir. Ajoute les anniversaires de tes proches dans <b>Dates à retenir</b> : je te les rappellerai quelques jours avant.' };
+      const GEN = /^(anniv\w*|fetes?|dates?|prochaine?s?|rappels?|notre|nos|retenir|quand|cadeaux?|couple|mariage)$/;
+      const vise = all.filter(p => tokens(p.x.nom).filter(t => !GEN.test(t)).some(t => tokens(x.n).some(u => u.length >= 3 && !GEN.test(u) && proche(t, u))));
+      const phrase = p => `${p.emoji} ${b(esc(p.x.nom))} : le ${isoFr(p.quand)} (${C.dansLabel(p.dans)})${p.detail ? `, ${esc(p.detail)}` : ''}${p.budget ? ` · budget cadeau ${E(p.budget)}` : ''}`;
+      if (!vise.length && /\b(notre|couple|ensemble|mariage|rencontre)\b/.test(x.n)) vise.push(...all.filter(p => p.x.type === 'couple'));
+      if (vise.length) return { html: vise.map(phrase).join('<br>'), suggestions: ['Prochains anniversaires ?', 'Combien il me reste ?'] };
+      const l = all.slice(0, 6);
+      return { html: `Tes prochaines dates :<br>${l.map(phrase).join('<br>')}`, liste: undefined, suggestions: ['Combien il me reste ?', 'Fais-moi un bilan'] };
+    },
     salut(x) { const h = new Date().getHours(), p = x.data.settings.prenom; return { html: `${h < 18 ? 'Bonjour' : 'Bonsoir'}${p ? ' ' + esc(p) : ''} 👋 ${bilan(x.data, x.comp, x.today).court}`, suggestions: ['Fais-moi un bilan', 'Combien il me reste ?', 'Donne-moi des conseils'] }; },
     merci(x) { return { html: pick(['Avec plaisir 🙂', 'Toujours là pour ça !', 'De rien, bonne gestion 💪'], x.seed) }; },
     inconnu(x) {
@@ -567,6 +579,7 @@
     if (pv && pv.joursRestants) lignesB.push(`🔮 À ce rythme, fin de mois à ${b(E(pv.finProjetee))} (${pv.ecart >= 0 ? '+' : ''}${E(pv.ecart)} vs prévu) · ${E(pv.parJour)} par jour disponibles.`);
     lignesB.push(`🛒 7 derniers jours : ${E(sem)} de dépenses saisies${d7.length ? ` (${d7.length} achat${d7.length > 1 ? 's' : ''})` : ''}.`);
     lignesB.push(`💰 Épargne : ${P(r.tauxEpargneR)} des revenus investis ce mois-ci (cible ${P(num(data.settings.cibleEpargne))}).`);
+    if (C.prochainesDates) C.prochainesDates(data, today).filter(p => !p.passe && p.dans <= Math.min(14, p.rappel)).slice(0, 2).forEach(p => lignesB.push(`${p.emoji} ${b(esc(p.x.nom))} ${C.dansLabel(p.dans)}${p.detail ? ' (' + esc(p.detail) + ')' : ''}${p.budget ? ` · budget cadeau ${E(p.budget)}` : ''}.`));
     if (pf.valeur) lignesB.push(`📈 Portefeuille : ${E(pf.valeur)}${pf.verse > 0 ? ` (${pf.pv >= 0 ? '+' : ''}${E(pf.pv)})` : ''}${pat.total ? ` · patrimoine net ${E(pat.total)}` : ''}.`);
     const alertes = pa.filter(i => i.niveau === 'neg' || i.niveau === 'warn').slice(0, 2), bravo = pa.filter(i => i.niveau === 'pos').slice(0, 1);
     alertes.forEach(i => lignesB.push('⚠️ ' + i.titre + ' — ' + esc(i.detail)));

@@ -1,13 +1,13 @@
 :root {
-  --bg: #0b1220; --bg2: #0e172a; --card: #121c31; --card2: #18243d; --line: rgba(148, 163, 184, .14);
-  --txt: #e8eef8; --muted: #94a3b8; --dim: #64748b; --acc: #3b82f6; --acc-rgb: 59, 130, 246;
-  --pos: #34d399; --neg: #fb7185; --warn: #fbbf24; --input: #0f1a2e;
+  --bg: #000000; --bg2: #08080a; --card: #111113; --card2: #1a1a1d; --line: rgba(255, 255, 255, .08);
+  --txt: #f4f4f5; --muted: #a1a1aa; --dim: #6b6b74; --acc: #3b82f6; --acc-rgb: 59, 130, 246;
+  --pos: #3ecf8e; --neg: #f87171; --warn: #f5b84b; --input: #141416;
   --safe-b: env(safe-area-inset-bottom, 0px); --safe-t: env(safe-area-inset-top, 0px);
   color-scheme: dark;
 }
 :root[data-theme="clair"] {
-  --bg: #f3f6fb; --bg2: #eef2f8; --card: #ffffff; --card2: #f1f5fb; --line: rgba(15, 23, 42, .09);
-  --txt: #0f172a; --muted: #55657e; --dim: #8191a8; --input: #f4f7fc; color-scheme: light;
+  --bg: #f5f5f3; --bg2: #efefec; --card: #ffffff; --card2: #f3f3f1; --line: rgba(20, 20, 24, .08);
+  --txt: #18181b; --muted: #63636c; --dim: #95959e; --input: #f6f6f4; color-scheme: light;
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body { margin: 0; background: var(--bg); color: var(--txt); font: 15px/1.4 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif; -webkit-font-smoothing: antialiased; overscroll-behavior-y: none; }
@@ -144,3 +144,17 @@ body.discret .hero .muted, body.discret .mini .dim, body.discret .pa .d, body.di
 .ia-in { display: flex; gap: 8px; } .ia-in input { border-radius: 22px; padding: 11px 16px; } .ia-in .btn { width: 46px; height: 46px; border-radius: 50%; padding: 0; font-size: 20px; flex: none; }
 
 .sub.between { gap: 8px; } .sub .status { flex: none; }
+
+/* v1.3 — dates à retenir */
+.dday { width: 44px; height: 44px; border-radius: 12px; background: var(--card2); display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1; flex: none; box-shadow: inset 0 0 0 1px var(--line); }
+.dday b { font-size: 17px; font-weight: 700; } .dday span { font-size: 9.5px; color: var(--muted); text-transform: uppercase; margin-top: 2px; letter-spacing: .04em; }
+.dday.soon { box-shadow: inset 0 0 0 1.5px rgba(var(--acc-rgb), .7); } .dday.soon span { color: var(--acc); }
+.dday.today { background: var(--acc); box-shadow: none; } .dday.today b, .dday.today span { color: #fff; }
+.chk { display: flex; align-items: center; gap: 10px; margin-top: 12px; font-size: 14px; color: var(--muted); } .chk input { width: 20px; height: 20px; accent-color: var(--acc); }
+/* v1.3 — sombre noir neutre : surfaces sans teinte bleue (l'accent ne reste que sur les boutons et indicateurs) */
+:root:not([data-theme="clair"]) .hero { background: radial-gradient(130% 120% at 100% 0%, rgba(255, 255, 255, .07), transparent 55%), var(--card); border-color: rgba(255, 255, 255, .1); }
+:root:not([data-theme="clair"]) .ask { background: var(--card); border: 1px solid rgba(255, 255, 255, .1); }
+:root:not([data-theme="clair"]) .phrase { background: var(--card); border-color: rgba(255, 255, 255, .16); }
+:root:not([data-theme="clair"]) .banner { background: var(--card); border-color: rgba(255, 255, 255, .12); }
+:root:not([data-theme="clair"]) .chip:not(.warn):not(.pos):not(.neg) { background: var(--card2); }
+.card { box-shadow: inset 0 1px 0 rgba(255, 255, 255, .03); }
