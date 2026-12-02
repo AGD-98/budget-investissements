@@ -460,6 +460,7 @@
         if (R.cto.plafondKey) html += `<br>Avec ton plan, il sera plein vers ${b(C.keyLong(R.cto.plafondKey))}. Le relais prévu ensuite : ${b(nom[mode])}.`;
         html += `<br>Portefeuille total net à ${H} ans (retraits étalés sur ${cmp.base.retraitAns} ans) : relais assurance-vie ≈ ${b(E(R.av.n.netEtale))}, relais compte-titres ≈ ${b(E(R.cto.n.netEtale))}. <span class="dim">Détail et réglages dans Plafond PEA › Plan relais.</span>`;
       }
+      if (C.avEtat && /assurance|av\b/.test(x.n)) { const e = C.avEtat(x.data, x.today); if (e.ouv || e.vers.length) html += `<br>🛡️ Assurance-vie : ${b(E(e.valeur))} pour ${E(e.verseNet)} versés · ${e.apres8 ? `8 ans atteints, abattement restant cette année ${b(E(e.resteAbatt))} de gains` : `8 ans le ${isoFr(e.huit)}`}.`; }
       return { html, suggestions: ['Comment va mon portefeuille ?', 'Où en sont mes objectifs ?'] };
     },
     objectif(x) {

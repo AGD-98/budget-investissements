@@ -394,7 +394,7 @@
     const inv = data.invest || {}, pea = inv.pea || {}, r = pea.relais || {}, sim = pea.sim || {};
     const mode = ['av', 'cto', 'mix', 'stop'].includes(sim.debordement) ? sim.debordement : 'cto';
     return { mode, partAV: r.partAV === undefined || r.partAV === null || r.partAV === '' ? 0.5 : num(r.partAV), avFrais: r.avFrais === undefined || r.avFrais === null || r.avFrais === '' ? 0.005 : num(r.avFrais),
-      avOuverture: r.avOuverture || '', abattement: num(r.abattement) || 4600, retraitAns: Math.max(1, num(r.retraitAns) || 10),
+      avOuverture: r.avOuverture || (data.av && data.av.ouverture) || '', abattement: num(r.abattement) || 4600, retraitAns: Math.max(1, num(r.retraitAns) || 10),
       plafond: num(pea.plafond) || 150000, peaAnterieur: num(pea.anterieur), peaOuverture: pea.ouverture || '', env: String(pea.enveloppe || 'PEA').toLowerCase(),
       ps: data.settings && data.settings.psTaux !== undefined ? num(data.settings.psTaux) : 0.186, pfu: data.settings && data.settings.pfuTaux !== undefined ? num(data.settings.pfuTaux) : 0.314 };
   }

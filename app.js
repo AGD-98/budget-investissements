@@ -3,7 +3,7 @@
    Saisies : chiffrées sur l'iPhone, déposées dans la feuille Google, intégrées par le PC. */
 (function () {
   'use strict';
-  const APP_V = '1.3.0';
+  const APP_V = '1.4.0';
   const C = window.Calc;
   const $ = (s, r) => (r || document).querySelector(s);
   const esc = s => String(s === undefined || s === null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -456,6 +456,12 @@
       <div class="card"><h2>Apparence</h2><div class="seg" style="margin:0">${[['auto', 'Auto'], ['sombre', 'Sombre'], ['clair', 'Clair']].map(([k, l]) => `<button class="${t === k ? 'on' : ''}" data-a="theme" data-v="${k}">${l}</button>`).join('')}</div></div>
       <div class="card"><h2>Sécurité</h2><div class="dim" style="font-size:13px;margin-bottom:10px">Tes données sont chiffrées avec ton mot de passe avant de passer par Google. Sur cet iPhone, elles restent dans le stockage de l’app.</div>
         <button class="btn" data-a="verrouiller">Oublier le mot de passe</button><button class="btn danger" style="margin-top:8px" data-a="deconnecter">Déconnecter cet iPhone</button></div>
+      <div class="card"><h2>Verrouillage</h2>${(() => { const v = LS.get('verrou', null);
+        return v ? `<div class="item"><div class="t"><b>Code à ${v.len} chiffres activé</b><div class="d">${v.faceId ? 'Face ID activé · ' : ''}demandé ${({ 0: 'à chaque ouverture', 1: 'après 1 min en arrière-plan', 5: 'après 5 min', 15: 'après 15 min' })[v.delai] || 'à chaque ouverture'}</div></div></div>
+          <div class="seg" style="margin:8px 0">${[[0, 'Toujours'], [1, '1 min'], [5, '5 min'], [15, '15 min']].map(([k, l]) => `<button class="${(v.delai || 0) === k ? 'on' : ''}" data-a="vr-delai" data-v="${k}">${l}</button>`).join('')}</div>
+          ${faceIdDispo ? `<button class="btn" data-a="${v.faceId ? 'vr-faceid-off' : 'vr-faceid'}">${v.faceId ? 'Désactiver Face ID' : 'Activer Face ID'}</button>` : '<div class="dim" style="font-size:12px;margin:4px 0 8px">Face ID n’est pas disponible pour les web apps sur cet appareil : le code suffit.</div>'}
+          <button class="btn" style="margin-top:8px" data-a="vr-code">Changer le code</button><button class="btn danger" style="margin-top:8px" data-a="vr-off">Désactiver le verrouillage</button>`
+        : `<div class="dim" style="font-size:13px;margin-bottom:10px">Demande un code${faceIdDispo ? ' ou Face ID' : ''} à l’ouverture de l’app.</div><button class="btn primary" data-a="vr-code">Choisir un code</button>`; })()}</div>
       <div class="card"><h2>Confidentialité</h2><div class="between"><span>Masquer les montants<div class="dim" style="font-size:12px">aussi avec l’œil en haut de l’écran</div></span><button class="btn small ${LS.get('discret', false) ? 'primary' : ''}" data-a="discret">${LS.get('discret', false) ? 'Activé' : 'Désactivé'}</button></div></div>
       <div class="card"><h2>Version de l’app</h2><div class="item"><div class="t"><b>Version installée : ${APP_V}</b><div class="d">${majDispo ? 'Nouvelle version disponible : ' + esc(majDispo) : 'Mise à jour automatique à chaque ouverture'}</div></div></div>
         <button class="btn ${majDispo ? 'primary' : ''}" style="margin-top:8px" data-a="${majDispo ? 'appliquer-maj' : 'verifier-maj'}">${majDispo ? 'Installer la version ' + esc(majDispo) : 'Vérifier les mises à jour'}</button></div>
@@ -643,6 +649,80 @@
   document.addEventListener('visibilitychange', () => { if (!document.hidden) verifierMaj(); });
 
   // ---------- Démarrage ----------
+  // ---------- Verrouillage par code / Face ID (WebAuthn, vérifié par l'iPhone) ----------
+  let faceIdDispo = false, verrouille = false, saisieVr = '', echecsVr = 0, cacheA = 0;
+  try { if (window.PublicKeyCredential && PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable) PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable().then(v => { faceIdDispo = !!v; }); } catch (e) { /* */ }
+  const b64v = u => btoa(String.fromCharCode(...new Uint8Array(u))), unb64v = x => Uint8Array.from(atob(x), c => c.charCodeAt(0));
+  async function empreinteVr(pin, sel, iter) { const k = await crypto.subtle.importKey('raw', new TextEncoder().encode(pin), 'PBKDF2', false, ['deriveBits']); return b64v(await crypto.subtle.deriveBits({ name: 'PBKDF2', salt: sel, iterations: iter, hash: 'SHA-256' }, k, 256)); }
+  function ecranVerrou(msg, err) {
+    const v = LS.get('verrou', null); if (!v) return;
+    let el = $('#lock'); if (!el) { el = document.createElement('div'); el.id = 'lock'; document.body.appendChild(el); el.addEventListener('click', clicVerrou); }
+    el.innerHTML = `<div class="lk"><img src="apple-touch-icon.png" alt="" class="lk-logo"><div class="lk-t">Budget</div><div class="lk-s ${err ? 'err' : ''}">${msg || 'Entre ton code'}</div>
+      <div class="lk-dots ${err ? 'shake' : ''}">${[...Array(v.len)].map((_, i) => `<i class="${i < saisieVr.length ? 'on' : ''}"></i>`).join('')}</div>
+      <div class="lk-pad">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map(k => `<button data-k="${k}">${k}</button>`).join('')}${v.faceId ? `<button data-k="face" class="lk-face" aria-label="Face ID">${svg('<path d="M7 3H5a2 2 0 0 0-2 2v2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><path d="M17 21h2a2 2 0 0 0 2-2v-2"/><path d="M9 9v1"/><path d="M15 9v1"/><path d="M12 9v4h-1"/><path d="M9 16c1.7 1.3 4.3 1.3 6 0"/>')}</button>` : '<span></span>'}<button data-k="0">0</button><button data-k="del" class="lk-del">⌫</button></div>
+      <button class="lk-oubli" data-k="oubli">Code oublié ?</button></div>`;
+  }
+  function verrouiller() { if (!LS.get('verrou', null)) return; verrouille = true; saisieVr = ''; document.body.classList.add('locked'); ecranVerrou(); const v = LS.get('verrou'); if (v.faceId) setTimeout(faceId, 350); }
+  function deverrouiller() { verrouille = false; saisieVr = ''; document.body.classList.remove('locked'); const el = $('#lock'); if (el) el.remove(); }
+  async function faceId() {
+    const v = LS.get('verrou', null); if (!v || !v.faceId || !verrouille) return;
+    try {
+      const r = await navigator.credentials.get({ publicKey: { challenge: crypto.getRandomValues(new Uint8Array(32)), allowCredentials: [{ type: 'public-key', id: unb64v(v.faceId), transports: ['internal'] }], userVerification: 'required', timeout: 60000, rpId: location.hostname } });
+      if (r && b64v(r.rawId) === v.faceId) deverrouiller();
+    } catch (e) { /* refus ou geste requis : le bouton Face ID reste disponible */ }
+  }
+  let oubliTimer = null;
+  async function clicVerrou(e) {
+    const b = e.target.closest('[data-k]'); if (!b) return; const k = b.dataset.k, v = LS.get('verrou', null); if (!v) return deverrouiller();
+    if (k === 'face') return faceId();
+    if (k === 'oubli') {
+      if (oubliTimer) { clearInterval(oubliTimer); oubliTimer = null; return ecranVerrou(); }
+      let n = 60; ecranVerrou(`Réinitialisation dans ${n} s… (touche « Code oublié » pour annuler)`);
+      oubliTimer = setInterval(() => { n--; if (n > 0) { const s2 = $('#lock .lk-s'); if (s2) s2.textContent = `Réinitialisation dans ${n} s… (touche « Code oublié » pour annuler)`; return; } clearInterval(oubliTimer); oubliTimer = null; LS.set('verrou', null); deverrouiller(); toast('Verrou réinitialisé : choisis un nouveau code dans Réglages'); }, 1000);
+      return;
+    }
+    if (Date.now() < cacheA) return ecranVerrou('Trop d’essais : patiente 30 s', true);
+    if (k === 'del') saisieVr = saisieVr.slice(0, -1); else if (saisieVr.length < v.len) saisieVr += k;
+    ecranVerrou();
+    if (saisieVr.length === v.len) {
+      if ((await empreinteVr(saisieVr, unb64v(v.sel), v.iter)) === v.h) { echecsVr = 0; deverrouiller(); }
+      else { echecsVr++; saisieVr = ''; if (echecsVr >= 5) { echecsVr = 0; cacheA = Date.now() + 30000; } if (navigator.vibrate) navigator.vibrate(120); ecranVerrou('Code incorrect', true); }
+    }
+  }
+  let cacheDepuis = 0;
+  document.addEventListener('visibilitychange', () => {
+    const v = LS.get('verrou', null); if (!v) return;
+    if (document.hidden) { cacheDepuis = Date.now(); if (!(v.delai > 0)) { verrouille = true; document.body.classList.add('locked'); } return; }
+    if (verrouille || Date.now() - cacheDepuis >= (v.delai || 0) * 60000) verrouiller();
+  });
+  Object.assign(A, {
+    'vr-code': () => {
+      const b = feuille(`<h3>Code de verrouillage</h3><label class="f">Code (4 à 6 chiffres)</label><input id="vr-a" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="off">
+        <label class="f" style="margin-top:10px">Confirme le code</label><input id="vr-b" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="off">
+        <button class="btn primary" style="margin-top:14px" data-a="vr-valider">Enregistrer</button>`);
+      setTimeout(() => { const i = $('#vr-a'); if (i) i.focus(); }, 150);
+    },
+    'vr-valider': async () => {
+      const a = ($('#vr-a').value || '').trim(), bb = ($('#vr-b').value || '').trim();
+      if (!/^\d{4,6}$/.test(a)) return toast('4 à 6 chiffres', true); if (a !== bb) return toast('Les codes ne correspondent pas', true);
+      const sel = crypto.getRandomValues(new Uint8Array(16)), old = LS.get('verrou', null), iter = 150000;
+      LS.set('verrou', { sel: b64v(sel), iter, h: await empreinteVr(a, sel, iter), len: a.length, delai: old ? old.delai : 1, faceId: old ? old.faceId : null });
+      fermerFeuilles(); toast('Code enregistré ✓'); rendre();
+    },
+    'vr-off': () => { LS.set('verrou', null); toast('Verrouillage désactivé'); rendre(); },
+    'vr-delai': el => { const v = LS.get('verrou', null); if (!v) return; v.delai = +el.dataset.v; LS.set('verrou', v); rendre(); },
+    'vr-faceid': async () => {
+      const v = LS.get('verrou', null); if (!v) return;
+      try {
+        const c = await navigator.credentials.create({ publicKey: { rp: { name: 'Budget', id: location.hostname }, user: { id: crypto.getRandomValues(new Uint8Array(16)), name: 'budget', displayName: 'Budget & Investissements' },
+          challenge: crypto.getRandomValues(new Uint8Array(32)), pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }], authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required', residentKey: 'discouraged' }, timeout: 60000, attestation: 'none' } });
+        v.faceId = b64v(c.rawId); LS.set('verrou', v); toast('Face ID activé ✓'); rendre();
+      } catch (e) { toast('Face ID n’a pas pu être activé : ' + (e && e.name === 'NotAllowedError' ? 'refusé ou annulé' : (e && e.message) || 'non disponible'), true); }
+    },
+    'vr-faceid-off': () => { const v = LS.get('verrou', null); if (!v) return; v.faceId = null; LS.set('verrou', v); rendre(); }
+  });
+  if (LS.get('verrou', null)) verrouiller();
+
   async function demarrer() {
     appliquerTheme();
     const c = new URLSearchParams(location.search).get('c');
